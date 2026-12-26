@@ -6,6 +6,7 @@
     <meta name="referrer" content="no-referrer">
     <title>HTTP Monitor</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="styles.css">
     <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -100,6 +101,48 @@
                 <h3 id="save-title">Latest change</h3>
                 <p id="save-notice" class="notice" role="status" hidden></p>
                 <div id="saved-url"></div>
+            </section>
+
+            <section class="panel activity-panel" aria-labelledby="activity-title">
+                <h3 id="activity-title">URL activity</h3>
+                <label class="activity-url">
+                    Monitored URL
+                    <select id="activity-url" required disabled>
+                        <option value="">Choose a monitored URL</option>
+                    </select>
+                </label>
+
+                <div class="activity-layout">
+                    <section class="activity-section" aria-labelledby="stats-title">
+                        <h4 id="stats-title">Daily statistics</h4>
+                        <form id="stats-form">
+                            <label>
+                                Date (UTC)
+                                <input name="date" type="date" max="9999-12-31" required>
+                            </label>
+                            <button type="submit" disabled>Load statistics</button>
+                        </form>
+                        <p id="stats-notice" class="notice" role="status">Choose a monitored URL to see its statistics.</p>
+                        <div id="stats-result" hidden>
+                            <p id="stats-day"></p>
+                            <dl class="stats-counts">
+                                <div><dt>Total checks</dt><dd id="total-checks"></dd></div>
+                                <div><dt>Successful</dt><dd id="successful-checks"></dd></div>
+                                <div><dt>Failed</dt><dd id="failed-checks"></dd></div>
+                            </dl>
+                            <div id="stats-chart" class="stats-chart" aria-hidden="true">
+                                <div class="chart-row">
+                                    <span>Successful</span>
+                                    <div class="chart-track"><span id="success-bar" class="chart-bar good"></span></div>
+                                </div>
+                                <div class="chart-row">
+                                    <span>Failed</span>
+                                    <div class="chart-track"><span id="failure-bar" class="chart-bar bad"></span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
             </section>
 
             <dialog id="edit-dialog" aria-labelledby="edit-title">

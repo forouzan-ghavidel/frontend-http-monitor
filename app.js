@@ -23,6 +23,14 @@ const editDialog = document.querySelector('#edit-dialog');
 const editForm = document.querySelector('#edit-url-form');
 const editButton = editForm.querySelector('button');
 const closeEditButton = document.querySelector('#close-edit');
+const activityUrl = document.querySelector('#activity-url');
+const statsForm = document.querySelector('#stats-form');
+const statsDate = statsForm.elements.date;
+const statsButton = statsForm.querySelector('button');
+const statsNotice = document.querySelector('#stats-notice');
+const statsResult = document.querySelector('#stats-result');
+const statsChart = document.querySelector('#stats-chart');
+let statsRequest = 0;
 const editNotice = document.querySelector('#edit-notice');
 const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 
@@ -56,6 +64,9 @@ function signOut(message, kind = 'info') {
     urls = [];
     urlList.replaceChildren();
     urlCount.textContent = '';
+    statsDate.value = utcToday();
+    syncActivityUrls();
+    clearStatistics();
     adding = false;
     addButton.disabled = false;
     addForm.reset();
@@ -217,6 +228,7 @@ async function loadUrls() {
         }
         showNotice(urlsNotice, message);
         updateAddButton();
+        syncActivityUrls();
     } catch (error) {
         if (request === listRequest && error.name !== 'AbortError') {
             showNotice(urlsNotice, error.message, 'error');
@@ -336,6 +348,87 @@ closeEditButton.addEventListener('click', () => editDialog.close());
 editDialog.addEventListener('cancel', (event) => {
     if (editButton.disabled) {
         event.preventDefault();
+    }
+});
+
+function utcToday() {
+    return new Date().toISOString().slice(0, 10);
+}
+
+function syncActivityUrls() {
+    const previous = activityUrl.value;
+    const options = [new Option('Choose a monitored URL', '')];
+    for (const url of urls) {
+        options.push(new Option(url.url, String(url.id)));
+    }
+    activityUrl.replaceChildren(...options);
+    activityUrl.disabled = urls.length === 0;
+    if (urls.some(url => String(url.id) === previous)) {
+        activityUrl.value = previous;
+    }
+    if (activityUrl.value !== previous) {
+        clearStatistics();
+    }
+}
+
+function clearStatistics() {
+    statsRequest++;
+    statsResult.hidden = true;
+    statsButton.disabled = !activityUrl.value;
+    showNotice(statsNotice, activityUrl.value ? '' : 'Choose a monitored URL to see its statistics.');
+}
+
+function renderStatistics(stats) {
+    document.querySelector('#stats-day').textContent = stats.date + ' UTC';
+    document.querySelector('#total-checks').textContent = stats.total_checks;
+    document.querySelector('#successful-checks').textContent = stats.successful_checks;
+    document.querySelector('#failed-checks').textContent = stats.failed_checks;
+
+    statsChart.hidden = stats.total_checks === 0;
+    if (stats.total_checks > 0) {
+        const successPercent = (stats.successful_checks / stats.total_checks) * 100;
+        const failurePercent = (stats.failed_checks / stats.total_checks) * 100;
+        document.querySelector('#success-bar').style.width = successPercent + '%';
+        document.querySelector('#failure-bar').style.width = failurePercent + '%';
+    }
+
+    statsResult.hidden = false;
+    showNotice(statsNotice, stats.total_checks === 0 ? 'No checks were completed on this UTC date.' : '');
+}
+
+activityUrl.addEventListener('change', clearStatistics);
+statsDate.addEventListener('input', clearStatistics);
+statsDate.value = utcToday();
+
+statsForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = activityUrl.value;
+    const date = statsDate.value;
+    if (!id || statsButton.disabled) {
+        return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !statsDate.checkValidity()) {
+        showNotice(statsNotice, 'Choose a date in YYYY-MM-DD format.', 'error');
+        return;
+    }
+
+    const request = ++statsRequest;
+    statsResult.hidden = true;
+    statsButton.disabled = true;
+    showNotice(statsNotice, 'Loading daily statistics…');
+    try {
+        const stats = await protectedRequest('/urls/' + id + '/statistics?date=' + encodeURIComponent(date));
+        if (request === statsRequest) {
+            renderStatistics(stats);
+        }
+    } catch (error) {
+        if (request === statsRequest && error.name !== 'AbortError') {
+            showNotice(statsNotice, error.message, 'error');
+        }
+    } finally {
+        if (request === statsRequest) {
+            statsButton.disabled = false;
+        }
     }
 });
 
