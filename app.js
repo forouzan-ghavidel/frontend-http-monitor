@@ -30,6 +30,10 @@ const statsButton = statsForm.querySelector('button');
 const statsNotice = document.querySelector('#stats-notice');
 const statsResult = document.querySelector('#stats-result');
 const statsChart = document.querySelector('#stats-chart');
+const alertList = document.querySelector('#alert-list');
+const alertsNotice = document.querySelector('#alerts-notice');
+const refreshAlertsButton = document.querySelector('#refresh-alerts');
+let alertsRequest = 0;
 let statsRequest = 0;
 const editNotice = document.querySelector('#edit-notice');
 const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
@@ -367,7 +371,7 @@ function syncActivityUrls() {
         activityUrl.value = previous;
     }
     if (activityUrl.value !== previous) {
-        clearStatistics();
+        showSelectedActivity();
     }
 }
 
@@ -396,7 +400,12 @@ function renderStatistics(stats) {
     showNotice(statsNotice, stats.total_checks === 0 ? 'No checks were completed on this UTC date.' : '');
 }
 
-activityUrl.addEventListener('change', clearStatistics);
+function showSelectedActivity() {
+    clearStatistics();
+    loadAlerts();
+}
+
+activityUrl.addEventListener('change', showSelectedActivity);
 statsDate.addEventListener('input', clearStatistics);
 statsDate.value = utcToday();
 
@@ -431,6 +440,48 @@ statsForm.addEventListener('submit', async (event) => {
         }
     }
 });
+
+function renderAlert(alert) {
+    const item = document.createElement('li');
+    const time = document.createElement('time');
+    time.dateTime = alert.created_at;
+    time.textContent = readableTime(alert.created_at);
+    const counts = document.createElement('p');
+    counts.textContent = 'Recorded errors: ' + alert.failure_count + ' | Threshold at alert: ' + alert.failure_threshold;
+    item.append(time, counts);
+    return item;
+}
+
+async function loadAlerts() {
+    const request = ++alertsRequest;
+    const id = activityUrl.value;
+    alertList.replaceChildren();
+    refreshAlertsButton.disabled = true;
+
+    if (!id) {
+        showNotice(alertsNotice, 'Choose a monitored URL to see its alerts.');
+        return;
+    }
+
+    showNotice(alertsNotice, 'Loading alerts…');
+    try {
+        const alerts = await protectedRequest('/urls/' + id + '/alerts');
+        if (request === alertsRequest) {
+            alertList.replaceChildren(...alerts.map(renderAlert));
+            showNotice(alertsNotice, alerts.length === 0 ? 'No alerts for this URL.' : '');
+        }
+    } catch (error) {
+        if (request === alertsRequest && error.name !== 'AbortError') {
+            showNotice(alertsNotice, error.message, 'error');
+        }
+    } finally {
+        if (request === alertsRequest) {
+            refreshAlertsButton.disabled = false;
+        }
+    }
+}
+
+refreshAlertsButton.addEventListener('click', loadAlerts);
 
 logoutButton.addEventListener('click', () => signOut('You signed out.'));
 
