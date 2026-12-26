@@ -16,6 +16,7 @@ const refreshButton = document.querySelector('#refresh-urls');
 const addForm = document.querySelector('#add-url-form');
 const addButton = addForm.querySelector('button');
 const addNotice = document.querySelector('#add-notice');
+const quotaNotice = document.querySelector('#quota-notice');
 const saveResult = document.querySelector('#save-result');
 const saveNotice = document.querySelector('#save-notice');
 const savedUrl = document.querySelector('#saved-url');
@@ -36,13 +37,14 @@ const refreshAlertsButton = document.querySelector('#refresh-alerts');
 let alertsRequest = 0;
 let statsRequest = 0;
 const editNotice = document.querySelector('#edit-notice');
-const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
 
 let urls = [];
 let listRequest = 0;
 let adding = false;
 let editingUrl;
 let session;
+let signingInOrRegistering = false;
 
 function showNotice(element, message = '', kind = 'info') {
     element.textContent = message;
@@ -72,7 +74,7 @@ function signOut(message, kind = 'info') {
     syncActivityUrls();
     clearStatistics();
     adding = false;
-    addButton.disabled = false;
+    updateAddButton();
     addForm.reset();
     editButton.disabled = false;
     closeEditButton.disabled = false;
@@ -115,6 +117,10 @@ async function protectedRequest(path, options = {}) {
 function handleCredentials(form, notice, path, loadingMessage, onSuccess) {
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
+        if (signingInOrRegistering) {
+            return;
+        }
+
         const { username, password } = Object.fromEntries(new FormData(form));
         const passwordLength = Array.from(password).length;
 
@@ -129,8 +135,9 @@ function handleCredentials(form, notice, path, loadingMessage, onSuccess) {
             return;
         }
 
-        const button = form.querySelector('button');
-        button.disabled = true;
+        signingInOrRegistering = true;
+        loginForm.querySelector('button').disabled = true;
+        registerForm.querySelector('button').disabled = true;
         showNotice(notice, loadingMessage);
         try {
             const result = await apiRequest(path, { method: 'POST', body: { username, password } });
@@ -139,13 +146,15 @@ function handleCredentials(form, notice, path, loadingMessage, onSuccess) {
         } catch (error) {
             showNotice(notice, error.message, 'error');
         } finally {
-            button.disabled = false;
+            signingInOrRegistering = false;
+            loginForm.querySelector('button').disabled = false;
+            registerForm.querySelector('button').disabled = false;
         }
     });
 }
 
 handleCredentials(loginForm, loginNotice, '/login', 'Signing in…', (result) => {
-    if (typeof result.access_token !== 'string' || !result.access_token) {
+    if (typeof result?.access_token !== 'string' || !result.access_token) {
         throw new Error('The API did not send a sign-in token.');
     }
     showNotice(loginNotice);
@@ -207,7 +216,9 @@ function renderUrl(url, allowEdit = false) {
 }
 
 function updateAddButton() {
-    addButton.disabled = adding || urls.length >= URL_LIMIT;
+    const limitReached = urls.length >= URL_LIMIT;
+    addButton.disabled = adding || limitReached;
+    showNotice(quotaNotice, limitReached ? 'You have reached the limit of 20 monitored URLs.' : '');
 }
 
 async function loadUrls() {
@@ -224,13 +235,7 @@ async function loadUrls() {
         urls = result;
         urlList.replaceChildren(...urls.map(url => renderUrl(url, true)));
         urlCount.textContent = urls.length + ' of ' + URL_LIMIT + ' URLs';
-        let message = '';
-        if (urls.length >= URL_LIMIT) {
-            message = 'You have reached the limit of 20 monitored URLs.';
-        } else if (urls.length === 0) {
-            message = 'No URLs are registered yet.';
-        }
-        showNotice(urlsNotice, message);
+        showNotice(urlsNotice, urls.length === 0 ? 'No URLs are registered yet.' : '');
         updateAddButton();
         syncActivityUrls();
     } catch (error) {
@@ -280,6 +285,7 @@ function showSavedUrl(url, message) {
     savedUrl.replaceChildren(renderUrl(url));
     saveResult.hidden = false;
     showNotice(saveNotice, message, 'success');
+    document.querySelector('#save-title').focus();
 }
 
 function openEditDialog(url) {
@@ -306,7 +312,7 @@ addForm.addEventListener('submit', async (event) => {
         showNotice(addNotice, 'Adding URL…');
         const result = await protectedRequest('/urls', { method: 'POST', body });
         addForm.reset();
-        showNotice(addNotice, 'URL added. See the latest change for the server response.', 'success');
+        showNotice(addNotice);
         showSavedUrl(result, 'URL added');
         await loadUrls();
     } catch (error) {
@@ -363,7 +369,9 @@ function syncActivityUrls() {
     const previous = activityUrl.value;
     const options = [new Option('Choose a monitored URL', '')];
     for (const url of urls) {
-        options.push(new Option(url.url, String(url.id)));
+        const isDuplicate = urls.some(other => other.id !== url.id && other.url === url.url);
+        const label = isDuplicate ? url.url + ' (#' + url.id + ')' : url.url;
+        options.push(new Option(label, String(url.id)));
     }
     activityUrl.replaceChildren(...options);
     activityUrl.disabled = urls.length === 0;
@@ -382,7 +390,7 @@ function clearStatistics() {
     showNotice(statsNotice, activityUrl.value ? '' : 'Choose a monitored URL to see its statistics.');
 }
 
-function renderStatistics(stats) {
+function renderStatistics(stats, requestedDate) {
     document.querySelector('#stats-day').textContent = stats.date + ' UTC';
     document.querySelector('#total-checks').textContent = stats.total_checks;
     document.querySelector('#successful-checks').textContent = stats.successful_checks;
@@ -397,7 +405,14 @@ function renderStatistics(stats) {
     }
 
     statsResult.hidden = false;
-    showNotice(statsNotice, stats.total_checks === 0 ? 'No checks were completed on this UTC date.' : '');
+    let message = '';
+    if (stats.date !== requestedDate) {
+        message = 'The API returned statistics for ' + stats.date + ' UTC.';
+    }
+    if (stats.total_checks === 0) {
+        message += (message ? ' ' : '') + 'No checks were completed on this UTC date.';
+    }
+    showNotice(statsNotice, message);
 }
 
 function showSelectedActivity() {
@@ -428,7 +443,7 @@ statsForm.addEventListener('submit', async (event) => {
     try {
         const stats = await protectedRequest('/urls/' + id + '/statistics?date=' + encodeURIComponent(date));
         if (request === statsRequest) {
-            renderStatistics(stats);
+            renderStatistics(stats, date);
         }
     } catch (error) {
         if (request === statsRequest && error.name !== 'AbortError') {
