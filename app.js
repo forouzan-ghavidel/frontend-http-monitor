@@ -8,6 +8,28 @@ const loginForm = document.querySelector('#login-form');
 const registerForm = document.querySelector('#register-form');
 const loginNotice = document.querySelector('#login-notice');
 const registerNotice = document.querySelector('#register-notice');
+const URL_LIMIT = 20;
+const urlList = document.querySelector('#url-list');
+const urlCount = document.querySelector('#url-count');
+const urlsNotice = document.querySelector('#urls-notice');
+const refreshButton = document.querySelector('#refresh-urls');
+const addForm = document.querySelector('#add-url-form');
+const addButton = addForm.querySelector('button');
+const addNotice = document.querySelector('#add-notice');
+const saveResult = document.querySelector('#save-result');
+const saveNotice = document.querySelector('#save-notice');
+const savedUrl = document.querySelector('#saved-url');
+const editDialog = document.querySelector('#edit-dialog');
+const editForm = document.querySelector('#edit-url-form');
+const editButton = editForm.querySelector('button');
+const closeEditButton = document.querySelector('#close-edit');
+const editNotice = document.querySelector('#edit-notice');
+const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+
+let urls = [];
+let listRequest = 0;
+let adding = false;
+let editingUrl;
 let session;
 
 function showNotice(element, message = '', kind = 'info') {
@@ -23,12 +45,28 @@ function openDashboard(token) {
     dashboard.hidden = false;
     logoutButton.hidden = false;
     document.querySelector('#dashboard-title').focus();
+    loadUrls();
 }
 
 function signOut(message, kind = 'info') {
     session?.abort();
     session = undefined;
     sessionStorage.removeItem(TOKEN_KEY);
+    listRequest++;
+    urls = [];
+    urlList.replaceChildren();
+    urlCount.textContent = '';
+    adding = false;
+    addButton.disabled = false;
+    addForm.reset();
+    editButton.disabled = false;
+    closeEditButton.disabled = false;
+    showNotice(addNotice);
+    showNotice(urlsNotice);
+    savedUrl.replaceChildren();
+    showNotice(saveNotice);
+    saveResult.hidden = true;
+    editDialog.close();
     dashboard.hidden = true;
     logoutButton.hidden = true;
     auth.hidden = false;
@@ -101,6 +139,204 @@ handleCredentials(loginForm, loginNotice, '/login', 'Signing in…', (result) =>
 
 handleCredentials(registerForm, registerNotice, '/users', 'Creating your account…', (user) => {
     showNotice(registerNotice, `Account created for ${user.username} (ID ${user.id}).`, 'success');
+});
+
+function readableTime(timestamp) {
+    return timeFormat.format(new Date(timestamp)) + ' UTC';
+}
+
+function renderUrl(url, allowEdit = false) {
+    const card = document.createElement('article');
+    card.className = 'url-card';
+    const heading = document.createElement('div');
+    heading.className = 'url-heading';
+    const title = document.createElement('h4');
+    title.textContent = url.url;
+    const status = document.createElement('span');
+    status.className = 'url-status';
+    status.dataset.status = url.status;
+    status.textContent = url.status;
+    heading.append(title, status);
+
+    const details = document.createElement('dl');
+    details.className = 'url-details';
+    const fields = [
+        ['Interval', url.interval_seconds + ' seconds'],
+        ['Error threshold', url.failure_threshold],
+        ['Last check', url.last_checked_at === null ? 'Not checked yet' : readableTime(url.last_checked_at)],
+        ['Last HTTP status', url.last_status_code ?? 'Unavailable'],
+        ['Consecutive errors', url.consecutive_failures]
+    ];
+    for (const [label, value] of fields) {
+        const field = document.createElement('div');
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = value;
+        field.append(term, description);
+        details.append(field);
+    }
+    card.append(heading, details);
+
+    if (allowEdit) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'secondary edit-button';
+        edit.textContent = 'Edit settings';
+        edit.setAttribute('aria-label', 'Edit settings for ' + url.url);
+        edit.addEventListener('click', () => openEditDialog(url));
+        card.append(edit);
+    }
+
+    return card;
+}
+
+function updateAddButton() {
+    addButton.disabled = adding || urls.length >= URL_LIMIT;
+}
+
+async function loadUrls() {
+    const request = ++listRequest;
+    refreshButton.disabled = true;
+    showNotice(urlsNotice, 'Loading monitored URLs…');
+
+    try {
+        const result = await protectedRequest('/urls');
+        if (request !== listRequest) {
+            return;
+        }
+
+        urls = result;
+        urlList.replaceChildren(...urls.map(url => renderUrl(url, true)));
+        urlCount.textContent = urls.length + ' of ' + URL_LIMIT + ' URLs';
+        let message = '';
+        if (urls.length >= URL_LIMIT) {
+            message = 'You have reached the limit of 20 monitored URLs.';
+        } else if (urls.length === 0) {
+            message = 'No URLs are registered yet.';
+        }
+        showNotice(urlsNotice, message);
+        updateAddButton();
+    } catch (error) {
+        if (request === listRequest && error.name !== 'AbortError') {
+            showNotice(urlsNotice, error.message, 'error');
+        }
+    } finally {
+        if (request === listRequest) {
+            refreshButton.disabled = false;
+        }
+    }
+}
+
+function monitoringSettings(form) {
+    const interval = form.elements.interval_seconds.valueAsNumber;
+    const threshold = form.elements.failure_threshold.valueAsNumber;
+    if (!Number.isInteger(interval) || interval < 30 || interval > 300) {
+        throw new Error('Enter a whole-number interval from 30 to 300 seconds.');
+    }
+    if (!Number.isInteger(threshold) || threshold < 0 || threshold > 100) {
+        throw new Error('Enter a whole-number error threshold from 0 to 100.');
+    }
+    return { interval_seconds: interval, failure_threshold: threshold };
+}
+
+function monitoringUrl(value) {
+    const invalidUrl = 'Enter a valid HTTP or HTTPS URL with at most 2,048 characters.';
+    if (!/^https?:\/\/[^/?#]/.test(value) || /[\s\\\u0000-\u001f\u007f]|%(?![\da-f]{2})/i.test(value)) {
+        throw new Error(invalidUrl);
+    }
+
+    let url;
+    try {
+        url = new URL(value);
+    } catch {
+        throw new Error(invalidUrl);
+    }
+
+    const address = /[^\u0021-\u007e]/.test(value) ? url.href : value;
+    if (address.length > 2048) {
+        throw new Error(invalidUrl);
+    }
+    return address;
+}
+
+function showSavedUrl(url, message) {
+    savedUrl.replaceChildren(renderUrl(url));
+    saveResult.hidden = false;
+    showNotice(saveNotice, message, 'success');
+}
+
+function openEditDialog(url) {
+    editingUrl = url;
+    document.querySelector('#edit-url').textContent = url.url;
+    editForm.elements.interval_seconds.value = url.interval_seconds;
+    editForm.elements.failure_threshold.value = url.failure_threshold;
+    showNotice(editNotice);
+    editDialog.showModal();
+}
+
+refreshButton.addEventListener('click', loadUrls);
+
+addForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (adding || urls.length >= URL_LIMIT) {
+        return;
+    }
+    const activeSession = session;
+    try {
+        const body = { url: monitoringUrl(addForm.elements.url.value), ...monitoringSettings(addForm) };
+        adding = true;
+        updateAddButton();
+        showNotice(addNotice, 'Adding URL…');
+        const result = await protectedRequest('/urls', { method: 'POST', body });
+        addForm.reset();
+        showNotice(addNotice, 'URL added. See the latest change for the server response.', 'success');
+        showSavedUrl(result, 'URL added');
+        await loadUrls();
+    } catch (error) {
+        if (error.name !== 'AbortError') {
+            showNotice(addNotice, error.message, 'error');
+        }
+    } finally {
+        if (session === activeSession) {
+            adding = false;
+            updateAddButton();
+        }
+    }
+});
+
+editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (editButton.disabled) {
+        return;
+    }
+    const activeSession = session;
+    try {
+        const body = monitoringSettings(editForm);
+        editButton.disabled = true;
+        closeEditButton.disabled = true;
+        showNotice(editNotice, 'Saving settings…');
+        const result = await protectedRequest('/urls/' + editingUrl.id, { method: 'PATCH', body });
+        editDialog.close();
+        showSavedUrl(result, 'Settings saved');
+        await loadUrls();
+    } catch (error) {
+        if (error.name !== 'AbortError') {
+            showNotice(editNotice, error.message, 'error');
+        }
+    } finally {
+        if (session === activeSession) {
+            editButton.disabled = false;
+            closeEditButton.disabled = false;
+        }
+    }
+});
+
+closeEditButton.addEventListener('click', () => editDialog.close());
+editDialog.addEventListener('cancel', (event) => {
+    if (editButton.disabled) {
+        event.preventDefault();
+    }
 });
 
 logoutButton.addEventListener('click', () => signOut('You signed out.'));

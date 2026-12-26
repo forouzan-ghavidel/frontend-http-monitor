@@ -58,6 +58,71 @@
 
         <div id="dashboard" hidden>
             <h2 id="dashboard-title" tabindex="-1">Monitoring dashboard</h2>
+
+            <div class="dashboard-layout">
+                <section class="panel url-panel" aria-labelledby="urls-title">
+                    <div class="section-header">
+                        <div>
+                            <h3 id="urls-title">Monitored URLs</h3>
+                            <p id="url-count" class="url-count"></p>
+                        </div>
+                        <button type="button" class="secondary" id="refresh-urls">Refresh list</button>
+                    </div>
+                    <p id="urls-notice" class="notice" role="status" hidden></p>
+                    <div id="url-list" class="url-list"></div>
+                </section>
+
+                <section class="panel add-panel" aria-labelledby="add-title">
+                    <h3 id="add-title">Add a URL</h3>
+                    <form id="add-url-form">
+                        <label>
+                            URL
+                            <input name="url" type="url" required maxlength="2048"
+                                   pattern="https?://.+" placeholder="https://example.com">
+                        </label>
+                        <div class="settings-fields">
+                            <label>
+                                Interval (seconds)
+                                <input name="interval_seconds" type="number" min="30" max="300" step="1" value="60" required>
+                            </label>
+                            <label>
+                                Error threshold
+                                <input name="failure_threshold" type="number" min="0" max="100" step="1" value="3" required>
+                            </label>
+                        </div>
+                        <button type="submit">Add URL</button>
+                    </form>
+                    <p id="add-notice" class="notice" role="status" hidden></p>
+                </section>
+            </div>
+
+            <section id="save-result" class="panel save-panel" aria-labelledby="save-title" hidden>
+                <h3 id="save-title">Latest change</h3>
+                <p id="save-notice" class="notice" role="status" hidden></p>
+                <div id="saved-url"></div>
+            </section>
+
+            <dialog id="edit-dialog" aria-labelledby="edit-title">
+                <div class="section-header">
+                    <h3 id="edit-title">Edit monitoring settings</h3>
+                    <button type="button" class="secondary" id="close-edit">Cancel</button>
+                </div>
+                <p id="edit-url"></p>
+                <form id="edit-url-form">
+                    <div class="settings-fields">
+                        <label>
+                            Interval (seconds)
+                            <input name="interval_seconds" type="number" min="30" max="300" step="1" required>
+                        </label>
+                        <label>
+                            Error threshold
+                            <input name="failure_threshold" type="number" min="0" max="100" step="1" required>
+                        </label>
+                    </div>
+                    <button type="submit">Save settings</button>
+                </form>
+                <p id="edit-notice" class="notice" role="status" hidden></p>
+            </dialog>
         </div>
     </main>
 </body>
