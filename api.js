@@ -8,7 +8,7 @@ export class ApiError extends Error {
     }
 }
 
-export async function apiRequest(path, { method = 'GET', body, token } = {}) {
+export async function apiRequest(path, { method = 'GET', body, token, signal } = {}) {
     const headers = { Accept: 'application/json' };
 
     if (body !== undefined) {
@@ -23,6 +23,7 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
         response = await fetch(API_BASE_URL.replace(/\/$/, '') + path, {
             method,
             headers,
+            signal,
             body: body === undefined ? undefined : JSON.stringify(body)
         });
     } catch {
