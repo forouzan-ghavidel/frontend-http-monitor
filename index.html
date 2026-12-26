@@ -13,13 +13,16 @@
     <header class="site-header">
         <div class="shell header-content">
             <h1>HTTP Monitor</h1>
-            <button type="button" id="logout" hidden>Sign out</button>
+            <div class="header-actions">
+                <button type="button" class="secondary" id="theme-toggle">Light theme</button>
+                <button type="button" class="secondary" id="logout" hidden>Sign out</button>
+            </div>
         </div>
     </header>
 
     <main class="shell">
         <div id="auth" class="auth-layout">
-            <section class="panel" aria-labelledby="login-title">
+            <section class="panel" id="login-view" aria-labelledby="login-title">
                 <h2 id="login-title">Sign in</h2>
                 <form id="login-form">
                     <label>
@@ -35,9 +38,12 @@
                     <button type="submit">Sign in</button>
                 </form>
                 <p id="login-notice" class="notice" role="status" hidden></p>
+                <p class="auth-switch">
+                    New here? <button type="button" class="text-button" id="show-register">Create an account</button>
+                </p>
             </section>
 
-            <section class="panel" aria-labelledby="register-title">
+            <section class="panel" id="register-view" aria-labelledby="register-title" hidden>
                 <h2 id="register-title">Create an account</h2>
                 <form id="register-form">
                     <label>
@@ -55,6 +61,9 @@
                     <button type="submit">Create account</button>
                 </form>
                 <p id="register-notice" class="notice" role="status" hidden></p>
+                <p class="auth-switch">
+                    Already have an account? <button type="button" class="text-button" id="show-login">Sign in</button>
+                </p>
             </section>
         </div>
 
@@ -168,7 +177,7 @@
                     <div class="settings-fields">
                         <label>
                             Interval (seconds)
-                            <input name="interval_seconds" type="number" min="30" max="300" step="1" required>
+                            <input name="interval_seconds" type="number" min="30" max="300" step="1" required autofocus>
                         </label>
                         <label>
                             Error threshold

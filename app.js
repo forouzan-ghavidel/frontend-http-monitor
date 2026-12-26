@@ -1,5 +1,10 @@
 import { ApiError, apiRequest } from './api.js';
 
+const THEME_KEY = 'httpMonitorTheme';
+const themeToggle = document.querySelector('#theme-toggle');
+const loginView = document.querySelector('#login-view');
+const registerView = document.querySelector('#register-view');
+
 const TOKEN_KEY = 'httpMonitorToken';
 const auth = document.querySelector('#auth');
 const dashboard = document.querySelector('#dashboard');
@@ -46,6 +51,17 @@ let editingUrl;
 let session;
 let signingInOrRegistering = false;
 
+function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    themeToggle.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
+}
+
+function showAuthView(showRegistration) {
+    loginView.hidden = showRegistration;
+    registerView.hidden = !showRegistration;
+    (showRegistration ? registerForm : loginForm).elements.username.focus();
+}
+
 function showNotice(element, message = '', kind = 'info') {
     element.textContent = message;
     element.dataset.kind = kind;
@@ -91,7 +107,7 @@ function signOut(message, kind = 'info') {
     registerForm.reset();
     showNotice(registerNotice);
     showNotice(loginNotice, message, kind);
-    loginForm.elements.username.focus();
+    showAuthView(false);
 }
 
 async function protectedRequest(path, options = {}) {
@@ -497,6 +513,27 @@ async function loadAlerts() {
 }
 
 refreshAlertsButton.addEventListener('click', loadAlerts);
+
+let savedTheme;
+try {
+    savedTheme = localStorage.getItem(THEME_KEY);
+} catch {
+    // The theme can still be switched when storage is unavailable.
+}
+applyTheme(savedTheme === 'light' ? 'light' : 'dark');
+
+themeToggle.addEventListener('click', () => {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(theme);
+    try {
+        localStorage.setItem(THEME_KEY, theme);
+    } catch {
+        // Keep the selected theme for this page.
+    }
+});
+
+document.querySelector('#show-register').addEventListener('click', () => showAuthView(true));
+document.querySelector('#show-login').addEventListener('click', () => showAuthView(false));
 
 logoutButton.addEventListener('click', () => signOut('You signed out.'));
 
